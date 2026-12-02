@@ -42,3 +42,7 @@ docker-compose.yml
 
 # GitHub
 .github
+
+# Build subido por GitHub Actions
+.deploy/
+src/.vuepress/dist.new/

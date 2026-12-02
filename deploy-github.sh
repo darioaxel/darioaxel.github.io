@@ -89,60 +89,57 @@ fi
 
 log_info "Usando rama: $BRANCH"
 
-# Reset hard para tener exactamente lo que hay en GitHub
-git reset --hard "origin/$BRANCH"
+# Reset hard para tener exactamente lo que hay en GitHub.
+# Si GitHub Actions indica el commit que compiló (DEPLOY_SHA), usar ese mismo.
+git reset --hard "${DEPLOY_SHA:-origin/$BRANCH}"
 log_success "Código actualizado a: $(git rev-parse --short HEAD)"
 
 # =============================================================================
 # BUILD DE LA DOCUMENTACIÓN (VuePress)
 # =============================================================================
 
-log_info "Instalando dependencias..."
-pnpm install --frozen-lockfile
+if [ -n "${DIST_TARBALL:-}" ]; then
+    # Build hecho en GitHub Actions: solo hay que descomprimirlo (sin Node en el servidor)
+    if [ ! -f "$DIST_TARBALL" ]; then
+        log_error "No existe el build subido: $DIST_TARBALL"
+        exit 1
+    fi
+    log_info "Usando build generado en GitHub Actions: $DIST_TARBALL"
+    rm -rf src/.vuepress/dist.new
+    mkdir -p src/.vuepress/dist.new
+    tar -xzf "$DIST_TARBALL" -C src/.vuepress/dist.new
+    if [ ! -f src/.vuepress/dist.new/index.html ]; then
+        log_error "El build subido no contiene index.html"
+        exit 1
+    fi
+    rm -rf src/.vuepress/dist
+    mv src/.vuepress/dist.new src/.vuepress/dist
+    rm -f "$DIST_TARBALL"
+    log_success "Build instalado en src/.vuepress/dist/"
+else
+    # Build local en el servidor (fallback, consume mucha memoria)
+    log_info "Instalando dependencias..."
+    pnpm install --frozen-lockfile
 
-log_info "Generando build de VuePress..."
-NODE_OPTIONS=--max_old_space_size=8192 pnpm run docs:build
-log_success "Build generado en src/.vuepress/dist/"
+    log_info "Generando build de VuePress..."
+    NODE_OPTIONS=--max_old_space_size=3072 pnpm run docs:build
+    log_success "Build generado en src/.vuepress/dist/"
+fi
 
 # =============================================================================
 # BUILD Y DEPLOY (Docker)
 # =============================================================================
 
-log_info "Construyendo y desplegando contenedor..."
+log_info "Construyendo imagen (el contenedor actual sigue sirviendo la web)..."
+docker compose build --pull
 
-# Detener contenedor actual si existe
-if docker ps -q -f name=app1 | grep -q .; then
-    log_info "Deteniendo contenedor actual..."
-    docker compose down
-fi
-
-# Reconstruir y levantar
-log_info "Construyendo imagen..."
-docker compose build --no-cache
-
-log_info "Iniciando contenedor..."
-docker compose up -d
-
-# =============================================================================
-# VERIFICACIÓN
-# =============================================================================
-
-log_info "Verificando despliegue..."
-sleep 5
-
-# Verificar que el contenedor está corriendo
-if docker ps | grep -q app1; then
-    log_success "Contenedor app1 está corriendo"
-    
-    # Verificar health check
-    if docker exec app1 wget -q --spider http://localhost/api/health 2>/dev/null; then
-        log_success "Health check: OK"
-    else
-        log_warning "Health check no responde aún (puede tardar unos segundos)"
-    fi
+log_info "Reemplazando contenedor y esperando a que esté healthy..."
+if docker compose up -d --wait --wait-timeout 90; then
+    log_success "Contenedor app1 en marcha y healthy"
 else
-    log_error "El contenedor no se inició correctamente"
-    docker logs app1 --tail 20
+    log_error "El contenedor no llegó a estado healthy"
+    docker compose ps
+    docker logs app1 --tail 30
     exit 1
 fi
 

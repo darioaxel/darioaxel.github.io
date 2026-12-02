@@ -4,16 +4,16 @@ import navbar from "./navbar.js";
 import sidebar from "./sidebar.js";
 
 export default hopeTheme({
-  hostname: "https://vuepress-theme-hope-docs-demo.netlify.app",
+  hostname: "https://www.darioaxel.dev",
 
   author: {
     name: "darioaxel",
-    url: "darioaxel.dev",
+    url: "https://www.darioaxel.dev",
   },
 
   logo: "assets/image/space-invader-icon.svg",
 
-  repo: "/darioaxel",
+  repo: "darioaxel/darioaxel.github.io",
 
   docsDir: "src",
 
@@ -23,21 +23,12 @@ export default hopeTheme({
   // sidebar
   sidebar,
 
-  footer: "Default footer",
+  footer: "darioaxel.dev · Documentación y apuntes para FP",
 
   displayFooter: true,
 
-  encrypt: {
-    config: {
-      "/demo/encrypt.html": {
-        hint: "Password: 1234",
-        password: "1234",
-      },
-    },
-  },
-
   metaLocales: {
-    editLink: "Edit this page on GitHub",
+    editLink: "Editar esta página en GitHub",
   },
 
   // These features are enabled for demo, only preserve features you need here

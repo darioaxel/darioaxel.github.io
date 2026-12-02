@@ -13,14 +13,62 @@ concurrency:
 jobs:
   deploy-hetzner:
     runs-on: ubuntu-latest
-    
+
     steps:
-    - name: Deploy to Hetzner Server
-      uses: appleboy/ssh-action@master
+    # -------------------------------------------------------------------------
+    # BUILD en el runner de GitHub (tiene mucha más RAM que el servidor)
+    # -------------------------------------------------------------------------
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Instalar pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: 10
+
+    - name: Instalar Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+
+    - name: Instalar dependencias
+      run: pnpm install --frozen-lockfile
+
+    - name: Build de VuePress
+      env:
+        NODE_OPTIONS: --max_old_space_size=6144
+      run: pnpm run docs:build
+
+    - name: Empaquetar build
+      run: |
+        mkdir -p .deploy
+        tar -czf .deploy/dist.tar.gz -C src/.vuepress/dist .
+
+    # -------------------------------------------------------------------------
+    # SUBIDA AL SERVIDOR + DEPLOY (sin Node en el servidor)
+    # -------------------------------------------------------------------------
+    - name: Subir build al servidor
+      uses: appleboy/scp-action@v0.1.7
+      with:
+        host: ${{ secrets.HETZNER_HOST }}
+        username: deploy  # Usuario dedicado (NO root)
+        key: ${{ secrets.HETZNER_SSH_KEY }}
+        port: ${{ secrets.HETZNER_PORT || '22' }}
+        source: .deploy/dist.tar.gz
+        target: /apps/app1
+
+    - name: Deploy en el servidor
+      uses: appleboy/ssh-action@v1.2.0
       with:
         host: ${{ secrets.HETZNER_HOST }}
         username: deploy  # Usuario dedicado (NO root)
         key: ${{ secrets.HETZNER_SSH_KEY }}
         port: ${{ secrets.HETZNER_PORT || '22' }}
         script: |
-          /apps/app1/deploy-github.sh
+          set -e
+          cd /apps/app1
+          git fetch origin
+          # Usar el script de deploy del commit que se despliega
+          git checkout "${{ github.sha }}" -- deploy-github.sh
+          DEPLOY_SHA=${{ github.sha }} DIST_TARBALL=/apps/app1/.deploy/dist.tar.gz ./deploy-github.sh
